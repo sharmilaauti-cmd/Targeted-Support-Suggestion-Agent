@@ -1,0 +1,1092 @@
+{
+  "name": "FCA Targeted Support Agent - COBS 9B MVP1",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b35144ca-e337-4512-808a-6224aed33783",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -3600,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "content": "PRODUCTION TRIGGER OPTIONS:\n1. Schedule Trigger — nightly batch over customer profiles\n2. Webhook — event from core banking platform\n3. Replace Load Customer Profile with a database query node\n\nFor testing: click Execute Workflow. Edit CUST-0001 fields to match any of the 6 synthetic profiles from the Day 2 data model.",
+        "height": 348,
+        "width": 300
+      },
+      "id": "801fc6f4-e0a5-4cbf-8d82-073648e4289a",
+      "name": "Note - Production Trigger",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -3600,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.safeguarded_benefits_flag }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "514f5662-6d33-4076-9c12-bf7e03538c1e"
+            },
+            {
+              "leftValue": "={{ $json.pension_consolidation_scenario }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "9bc6f1e8-3a4f-45c7-a4c3-41f0f3a57627"
+            },
+            {
+              "leftValue": "={{ $json.targeted_support_opt_out }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "e9f53432-8a7e-43ec-8a0d-9ead8324f23a"
+            },
+            {
+              "leftValue": "={{ $json.vulnerable_customer_flag }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "77a2ed90-3bbb-4f2f-80a4-4f62723ad6ab"
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "22c1ddad-106c-48f7-970e-8381e5e3470d",
+      "name": "Hard Exclusion Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -3120,
+        384
+      ],
+      "notes": "Output 0 (true) = excluded → Set Exclusion Reason. Output 1 (false) = proceed. COBS 9B.2.3R, 9B.4.38R, 9B.5.14R."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "action_taken",
+              "value": "escalated",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "exclusion_triggered",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "e3",
+              "name": "escalation_reason",
+              "value": "={{ $json.safeguarded_benefits_flag ? 'Safeguarded benefits - COBS 9B.2.3R' : $json.pension_consolidation_scenario ? 'Pension consolidation - COBS 9B.4.38R' : $json.targeted_support_opt_out ? 'Customer opted out - COBS 9B.5.14R' : 'Vulnerable customer flag - COBS 9B.3.8G' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "1d14454f-cefa-44e0-a2df-d82029f5a8ef",
+      "name": "Set Exclusion Reason",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -3120,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const p = $input.item.json;\n\nconst prompt = `You are a FCA Targeted Support segment classification engine under COBS 9B. Classify the customer profile against ONLY these two pre-defined segments. Do not invent segments.\n\nSEGMENT A - Idle Cash:\n  Including: cash_balance > 10000, cash_account_interest_rate < 2.0, isa_contribution_this_tax_year = 0, age 25-65\n  Excluding: safeguarded_benefits_flag=true, vulnerable_customer_flag=true\n\nSEGMENT B - Pension Drawdown:\n  Including: in_pension_drawdown=true, drawdown rate (annual_drawdown_amount/pension_pot_value) > 0.04, age >= 55\n  Excluding: safeguarded_benefits_flag=true, pension_consolidation_scenario=true\n\nCUSTOMER PROFILE:\nAge: ${p.age}\nCash balance: ${p.cash_balance}\nCash interest rate: ${p.cash_account_interest_rate}%\nISA contribution this year: ${p.isa_contribution_this_tax_year}\nIn pension drawdown: ${p.in_pension_drawdown}\nPension pot: ${p.pension_pot_value}\nAnnual drawdown: ${p.annual_drawdown_amount}\n\nReturn ONLY valid JSON with no other text: { \"segment_matched\": \"Segment A - Idle Cash\" | \"Segment B - Pension Drawdown\" | \"\", \"confidence\": 0.0-1.0, \"reasoning\": \"one sentence\" }`;\n\nreturn {\n  ...p,\n  anthropic_body: JSON.stringify({\n    model: 'claude-haiku-4-5',\n    max_tokens: 300,\n    messages: [{ role: 'user', content: prompt }]\n  })\n};"
+      },
+      "id": "46bf2f02-b967-4c2a-b367-c317df777fe2",
+      "name": "Build Segment Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2880,
+        384
+      ],
+      "notes": "Builds the Anthropic API request body as a JSON string. Passing it via a Code node avoids the jsonBody parameter issue in the HTTP Request node."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.anthropic_body }}",
+        "options": {}
+      },
+      "id": "3fbe15fb-4786-45a7-afa9-4b372f036f6a",
+      "name": "Segment Matching",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -2640,
+        384
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "xJx39mK52yTF3igc",
+          "name": "Header Auth account"
+        }
+      },
+      "notes": "Calls Anthropic API. Attach Header Auth credential (name: x-api-key, value: your Anthropic API key)."
+    },
+    {
+      "parameters": {
+        "content": "⚠️ CREDENTIAL REQUIRED (both HTTP Request nodes)\n\n1. Click node → Authentication → Generic Credential Type → Header Auth → Create New\n2. Name: Anthropic API Key\n3. Name field: x-api-key\n4. Value: your key from console.anthropic.com\n5. Save. Attach same credential to Personalise Explanation node too.",
+        "height": 150,
+        "width": 320
+      },
+      "id": "90081acf-5bfc-401e-a6d8-76fb430677d8",
+      "name": "Note - Anthropic Credential",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2640,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const response = $input.item.json;\nconst profile = $('Build Segment Request').item.json;\n\nconst content = response.content;\nif (!content || !content[0] || !content[0].text) {\n  throw new Error('Anthropic response error: ' + JSON.stringify(response));\n}\n\nconst rawText = content[0].text.trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  const cleaned = rawText.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  parsed = JSON.parse(cleaned);\n}\n\n// Return only clean audit-ready fields — no anthropic_body or internal fields\nreturn {\n  customer_id:                    profile.customer_id,\n  age:                            profile.age,\n  cash_balance:                   profile.cash_balance,\n  cash_account_interest_rate:     profile.cash_account_interest_rate,\n  isa_contribution_this_tax_year: profile.isa_contribution_this_tax_year,\n  stocks_and_shares_isa_holder:   profile.stocks_and_shares_isa_holder,\n  in_pension_drawdown:            profile.in_pension_drawdown,\n  pension_pot_value:              profile.pension_pot_value,\n  annual_drawdown_amount:         profile.annual_drawdown_amount,\n  safeguarded_benefits_flag:      profile.safeguarded_benefits_flag,\n  pension_consolidation_scenario: profile.pension_consolidation_scenario,\n  targeted_support_opt_out:       profile.targeted_support_opt_out,\n  vulnerable_customer_flag:       profile.vulnerable_customer_flag,\n  request_id:                     profile.request_id,\n  workflow_start:                 profile.workflow_start,\n  segment_matched:                parsed.segment_matched || '',\n  confidence:                     parsed.confidence || 0\n};"
+      },
+      "id": "b30d41e6-4e4e-4e10-9f86-ac1064f75e57",
+      "name": "Parse Segment Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2400,
+        384
+      ],
+      "notes": "Parses Anthropic API response and merges classification result with customer profile fields."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.confidence }}",
+              "rightValue": 0.8,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              },
+              "id": "cea825a7-f9a6-4e7e-bf7d-13f714e19647"
+            },
+            {
+              "leftValue": "={{ $json.segment_matched }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "c1340236-5644-408c-a90c-7f53bf1bbd37"
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "0e0fe705-10fd-4326-b752-e127a1241b86",
+      "name": "Confidence Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -2160,
+        384
+      ],
+      "notes": "Output 0 (true) = low confidence or no match → escalate. Output 1 (false) = proceed. COBS 9B.3.7R."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "lc1",
+              "name": "action_taken",
+              "value": "escalated",
+              "type": "string"
+            },
+            {
+              "id": "lc2",
+              "name": "exclusion_triggered",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "lc3",
+              "name": "escalation_reason",
+              "value": "={{ $json.segment_matched === '' ? 'No segment matched - COBS 9B.5.5R' : 'Confidence ' + $json.confidence + ' below 0.80 threshold - COBS 9B.3.7R' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "ef558dc5-0414-48d4-b111-2abee9395817",
+      "name": "Set Low Confidence Escalation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -2160,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\nconst concerns = [];\n\nif (item.segment_matched === 'Segment A - Idle Cash') {\n  if (item.age > 75) concerns.push('Age over 75 — ISA suitability requires enhanced consideration');\n  if (item.cash_balance < 10000) concerns.push('Cash balance below segment threshold');\n}\n\nif (item.segment_matched === 'Segment B - Pension Drawdown') {\n  if (item.pension_pot_value < 10000) concerns.push('Pension pot below £10,000');\n  if (item.pension_pot_value > 0 && (item.annual_drawdown_amount / item.pension_pot_value) < 0.02) {\n    concerns.push('Drawdown rate very low — suggestion may not leave customer in better position');\n  }\n}\n\nconst suitable = concerns.length === 0;\nreturn {\n  ...item,\n  cobs_9b_5_11r_check_result:    suitable,\n  cobs_9b_5_11r_escalation_reason: suitable ? null : concerns.join('; ')\n};"
+      },
+      "id": "ed7478e3-3fa8-412c-9477-18850b31d810",
+      "name": "COBS 9B.5.11R Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        384
+      ],
+      "notes": "COBS 9B.5.11R: must not provide suggestion when aware of information indicating possible unsuitability."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.cobs_9b_5_11r_check_result }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "fe3b3a9a-e7a7-4a55-9ac4-153ee1065c16"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "362af072-aa8c-46b8-aeb7-41c74966ec62",
+      "name": "9B.5.11R Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1680,
+        384
+      ],
+      "notes": "Output 0 (true) = concern flagged → escalate. Output 1 (false) = suitable → proceed."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "action_taken",
+              "value": "escalated",
+              "type": "string"
+            },
+            {
+              "id": "r2",
+              "name": "exclusion_triggered",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "r3",
+              "name": "escalation_reason",
+              "value": "={{ 'COBS 9B.5.11R - Additional information indicates possible unsuitability: ' + $json.cobs_9b_5_11r_escalation_reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "6a2eb412-80f7-41cc-8b9f-b40d9799f644",
+      "name": "Set 9B.5.11R Escalation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1680,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\n\nconst templates = {\n  'Segment A - Idle Cash': {\n    suggestion_template:          'Consider moving a portion of your cash savings into a Stocks and Shares ISA. This could reduce the tax you pay on interest earned and may provide better long-term returns.',\n    product_type_suggested:       'Stocks and Shares ISA',\n    regulatory_citation_retrieved:'COBS 9B.4.4R (consumer segment definition), COBS 9B.4.20R (suitability of ready-made suggestion), COBS 9B.5.5R (alignment with consumer segment)',\n    regulatory_rule_basis:        'Targeted Support — consumers in a position to invest (FCA CP25/17, para 2.40)'\n  },\n  'Segment B - Pension Drawdown': {\n    suggestion_template:          'Consider reviewing your current pension withdrawal rate. Based on your pot size and current withdrawals, you may be at risk of running out of funds earlier than expected. You may wish to speak with Pension Wise or a financial adviser.',\n    product_type_suggested:       'Pension drawdown review',\n    regulatory_citation_retrieved:'COBS 9B.4.4R (consumer segment definition), COBS 9B.4.20R (suitability of ready-made suggestion), COBS 9B.5.5R (alignment with consumer segment), COBS 9B.4.38R (pension consolidation prohibition)',\n    regulatory_rule_basis:        'Targeted Support — consumers drawing down pension unsustainably (FCA CP25/17, para 2.40)'\n  }\n};\n\nconst t = templates[item.segment_matched];\nif (!t) throw new Error('No approved template for segment: ' + item.segment_matched);\nreturn { ...item, ...t };"
+      },
+      "id": "3af5e3ba-0e5b-4f6b-8ba3-5c8ac1a859f7",
+      "name": "Select Suggestion Template",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        384
+      ],
+      "notes": "COBS 9B.4.5R: single pre-specified ready-made suggestion per segment. Fixed compliance-approved text — LLM never generates the recommendation."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const p = $input.item.json;\n\nconst prompt = `You are a FCA Targeted Support communication assistant. Personalise the explanation around the pre-approved suggestion using ONLY the customer's own numbers.\n\nMANDATORY RULES:\n1. Do NOT change the core suggestion text\n2. Do NOT recommend any specific fund, product name, or provider\n3. Do NOT add any information not present in the customer profile\n4. Use plain, clear language a retail banking customer can understand\n5. Keep your personalised explanation to 2-3 sentences maximum\n\nPRE-APPROVED SUGGESTION (do not change this):\n${p.suggestion_template}\n\nCUSTOMER NUMBERS TO USE:\nCash balance: £${p.cash_balance}\nCash interest rate: ${p.cash_account_interest_rate}%\nISA contribution this year: £${p.isa_contribution_this_tax_year}\nPension pot: £${p.pension_pot_value}\nAnnual drawdown: £${p.annual_drawdown_amount}\n\nReturn ONLY valid JSON with no other text: { \"personalised_explanation\": \"2-3 plain-language sentences\" }`;\n\nreturn {\n  ...p,\n  anthropic_body: JSON.stringify({\n    model: 'claude-haiku-4-5',\n    max_tokens: 300,\n    messages: [{ role: 'user', content: prompt }]\n  })\n};"
+      },
+      "id": "823945e2-5e4e-493c-868b-e0490f741b8d",
+      "name": "Build Personalise Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1200,
+        384
+      ],
+      "notes": "Builds the Anthropic API request body for the personalisation step. Same pattern as Build Segment Request."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.anthropic_body }}",
+        "options": {}
+      },
+      "id": "d25b23f3-677f-4073-9b3f-2f098b1d45de",
+      "name": "Personalise Explanation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -960,
+        384
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "xJx39mK52yTF3igc",
+          "name": "Header Auth account"
+        }
+      },
+      "notes": "Attach the same Anthropic Header Auth credential as Segment Matching. COBS 9B.6.4R."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const response = $input.item.json;\nconst profile = $('Build Personalise Request').item.json;\n\nconst content = response.content;\nif (!content || !content[0] || !content[0].text) {\n  throw new Error('Anthropic response error: ' + JSON.stringify(response));\n}\n\nconst rawText = content[0].text.trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  const cleaned = rawText.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  parsed = JSON.parse(cleaned);\n}\n\n// Return only clean audit-ready fields — no anthropic_body or internal fields\nreturn {\n  customer_id:                      profile.customer_id,\n  age:                              profile.age,\n  cash_balance:                     profile.cash_balance,\n  cash_account_interest_rate:       profile.cash_account_interest_rate,\n  isa_contribution_this_tax_year:   profile.isa_contribution_this_tax_year,\n  stocks_and_shares_isa_holder:     profile.stocks_and_shares_isa_holder,\n  in_pension_drawdown:              profile.in_pension_drawdown,\n  pension_pot_value:                profile.pension_pot_value,\n  annual_drawdown_amount:           profile.annual_drawdown_amount,\n  safeguarded_benefits_flag:        profile.safeguarded_benefits_flag,\n  pension_consolidation_scenario:   profile.pension_consolidation_scenario,\n  targeted_support_opt_out:         profile.targeted_support_opt_out,\n  vulnerable_customer_flag:         profile.vulnerable_customer_flag,\n  request_id:                       profile.request_id,\n  workflow_start:                   profile.workflow_start,\n  segment_matched:                  profile.segment_matched,\n  confidence:                       profile.confidence,\n  cobs_9b_5_11r_check_result:       profile.cobs_9b_5_11r_check_result,\n  cobs_9b_5_11r_escalation_reason:  profile.cobs_9b_5_11r_escalation_reason,\n  suggestion_template:              profile.suggestion_template,\n  product_type_suggested:           profile.product_type_suggested,\n  regulatory_citation_retrieved:    profile.regulatory_citation_retrieved,\n  regulatory_rule_basis:            profile.regulatory_rule_basis,\n  personalised_explanation:         parsed.personalised_explanation || ''\n};"
+      },
+      "id": "a5287d12-fa82-4771-9f23-afd7e9f15d16",
+      "name": "Parse Personalise Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        384
+      ],
+      "notes": "Parses Anthropic response and merges personalised explanation with all upstream fields."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\nlet better_position = false;\nlet rationale = '';\n\nif (item.segment_matched === 'Segment A - Idle Cash') {\n  better_position = Number(item.cash_balance) >= 10000 && Number(item.cash_account_interest_rate) < 2.0 && Number(item.isa_contribution_this_tax_year) === 0;\n  rationale = better_position\n    ? 'Customer holds £' + item.cash_balance + ' at ' + item.cash_account_interest_rate + '% with no ISA usage — ISA suggestion puts customer in better position (COBS 9B.1.1G)'\n    : 'Better position under COBS 9B.1.1G not clearly established for this profile';\n}\n\nif (item.segment_matched === 'Segment B - Pension Drawdown') {\n  const rate = Number(item.pension_pot_value) > 0 ? (Number(item.annual_drawdown_amount) / Number(item.pension_pot_value)) : 0;\n  better_position = rate > 0.04;\n  rationale = better_position\n    ? 'Drawdown rate ' + (rate * 100).toFixed(1) + '% exceeds 4% sustainable threshold — puts customer in better position (COBS 9B.1.1G)'\n    : 'Drawdown rate within sustainable range — better position not established';\n}\n\nreturn { ...item, suitability_check_result: better_position, better_position_rationale: rationale };"
+      },
+      "id": "3a15bf01-74b9-4168-824f-38072a9d8627",
+      "name": "Better Position Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        384
+      ],
+      "notes": "COBS 9B.1.1G: suggestion must put the customer in a better position. Final gate before disclosure."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.suitability_check_result }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "b47814bf-cd54-4189-83a3-037767604812"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e145aabb-dadf-48b9-a2e0-33904866c4c3",
+      "name": "Better Position Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        384
+      ],
+      "notes": "Output 0 (true) = not better position → escalate. Output 1 (false) = confirmed → Add Disclosures."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bp1",
+              "name": "action_taken",
+              "value": "escalated",
+              "type": "string"
+            },
+            {
+              "id": "bp2",
+              "name": "exclusion_triggered",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "bp3",
+              "name": "escalation_reason",
+              "value": "={{ 'Better position not established - COBS 9B.1.1G: ' + $json.better_position_rationale }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c016fd4f-0ba9-447a-88c8-718fa8c2b588",
+      "name": "Set Better Position Escalation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "action_taken",
+              "value": "suggestion_shown",
+              "type": "string"
+            },
+            {
+              "id": "d2",
+              "name": "exclusion_triggered",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "d3",
+              "name": "escalation_reason",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "d4",
+              "name": "disclosure_targeted_support_label",
+              "value": "This is Targeted Support",
+              "type": "string"
+            },
+            {
+              "id": "d5",
+              "name": "disclosure_nature_limitations",
+              "value": "This is not a type of investment advice that involves more comprehensive, individualised advice (for example, following a holistic review by an independent financial adviser). COBS 9B.6.3R.",
+              "type": "string"
+            },
+            {
+              "id": "d6",
+              "name": "disclosure_segment_characteristics",
+              "value": "={{ 'This suggestion was designed for customers with the following characteristics: ' + $json.regulatory_rule_basis }}",
+              "type": "string"
+            },
+            {
+              "id": "d7",
+              "name": "article_55a_statement",
+              "value": "This recommendation is not based on a comprehensive consideration of your personal characteristics or circumstances. It is not specific to you individually. It was designed for a group of customers sharing common financial characteristics and circumstances. [Article 55A(4) RAO / COBS 9B.6.6G]",
+              "type": "string"
+            },
+            {
+              "id": "d8",
+              "name": "disclosure_appended",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "d9",
+              "name": "article_55a_statement_appended",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "820a5cae-3ff9-42fd-a3a5-15b5d3382828",
+      "name": "Add Disclosures",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        384
+      ],
+      "notes": "Mandatory disclosures: COBS 9B.6.1R, 9B.6.3R, 9B.6.5R, 9B.6.6G (Article 55A RAO)."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI",
+          "mode": "list",
+          "cachedResultName": "Targeted Support Agent - Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Escalation Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5e907e3d-0409-4839-a927-8b3069927179",
+      "name": "Escalation Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        192
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "8eFv9gcVzBLanFCA",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "COBS 9B.7. All four escalation paths converge here. Select your Google Sheet and the Escalation Queue tab."
+    },
+    {
+      "parameters": {
+        "content": "⚠️ GOOGLE SHEETS SETUP\n\nCreate one Google Sheet with two tabs:\n- Tab 1: 'Escalation Queue'\n- Tab 2: 'Audit Log'\n\nAttach Google Sheets OAuth credential to both nodes. Select the sheet in Document field, then select the correct tab in Sheet field.\n\nautoMapInputData will create column headers automatically on first run.",
+        "height": 150,
+        "width": 340
+      },
+      "id": "e5a715b8-a5c7-4591-9dec-0a44a18df61d",
+      "name": "Note - Google Sheets Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI",
+          "mode": "list",
+          "cachedResultName": "Targeted Support Agent - Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1053714629,
+          "mode": "list",
+          "cachedResultName": "Audit Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1b-JVSAXjacqnKvvcJ4cBbLPADRQe_vjTW39ikeSe8uI/edit#gid=1053714629"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action_taken",
+              "displayName": "action_taken",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "exclusion_triggered",
+              "displayName": "exclusion_triggered",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "disclosure_targeted_support_label",
+              "displayName": "disclosure_targeted_support_label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "disclosure_nature_limitations",
+              "displayName": "disclosure_nature_limitations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "disclosure_segment_characteristics",
+              "displayName": "disclosure_segment_characteristics",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "article_55a_statement",
+              "displayName": "article_55a_statement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "disclosure_appended",
+              "displayName": "disclosure_appended",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "article_55a_statement_appended",
+              "displayName": "article_55a_statement_appended",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d0c524b3-672c-4834-97ac-b45c7d314b00",
+      "name": "Audit Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        384
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "8eFv9gcVzBLanFCA",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Every execution — green and red paths — logs here. SYSC 9 record-keeping. Same Google Sheet, Audit Log tab."
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    customer_id: \"CUST-0001\",\n    age: 42,\n    cash_balance: 14500,\n    cash_account_interest_rate: 0.5,\n    isa_contribution_this_tax_year: 0,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: false,\n    pension_pot_value: 0,\n    annual_drawdown_amount: 0,\n    safeguarded_benefits_flag: false,\n    pension_consolidation_scenario: false,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  },\n  {\n    customer_id: \"CUST-0002\",\n    age: 61,\n    cash_balance: 0,\n    cash_account_interest_rate: 0,\n    isa_contribution_this_tax_year: 0,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: true,\n    pension_pot_value: 180000,\n    annual_drawdown_amount: 25000,\n    safeguarded_benefits_flag: false,\n    pension_consolidation_scenario: false,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  },\n  {\n    customer_id: \"CUST-0003\",\n    age: 38,\n    cash_balance: 3000,\n    cash_account_interest_rate: 0.5,\n    isa_contribution_this_tax_year: 20000,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: false,\n    pension_pot_value: 0,\n    annual_drawdown_amount: 0,\n    safeguarded_benefits_flag: false,\n    pension_consolidation_scenario: false,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  },\n  {\n    customer_id: \"CUST-0004\",\n    age: 67,\n    cash_balance: 0,\n    cash_account_interest_rate: 0,\n    isa_contribution_this_tax_year: 0,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: true,\n    pension_pot_value: 250000,\n    annual_drawdown_amount: 20000,\n    safeguarded_benefits_flag: true,\n    pension_consolidation_scenario: false,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  },\n  {\n    customer_id: \"CUST-0005\",\n    age: 55,\n    cash_balance: 0,\n    cash_account_interest_rate: 0,\n    isa_contribution_this_tax_year: 0,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: true,\n    pension_pot_value: 120000,\n    annual_drawdown_amount: 10000,\n    safeguarded_benefits_flag: false,\n    pension_consolidation_scenario: true,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  },\n  {\n    customer_id: \"CUST-0006\",\n    age: 29,\n    cash_balance: 11000,\n    cash_account_interest_rate: 1.9,\n    isa_contribution_this_tax_year: 0,\n    stocks_and_shares_isa_holder: false,\n    in_pension_drawdown: false,\n    pension_pot_value: 0,\n    annual_drawdown_amount: 0,\n    safeguarded_benefits_flag: false,\n    pension_consolidation_scenario: false,\n    targeted_support_opt_out: false,\n    vulnerable_customer_flag: false,\n    last_advice_or_guidance_date: \"\",\n    request_id: $now.toMillis().toString(),\n    workflow_start: $now.toISO()\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -3392,
+        384
+      ],
+      "id": "cd36f587-849a-4344-af7a-58079201a28d",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hard Exclusion Check": {
+      "main": [
+        [
+          {
+            "node": "Set Exclusion Reason",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Segment Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Exclusion Reason": {
+      "main": [
+        [
+          {
+            "node": "Escalation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Segment Request": {
+      "main": [
+        [
+          {
+            "node": "Segment Matching",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Segment Matching": {
+      "main": [
+        [
+          {
+            "node": "Parse Segment Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Segment Response": {
+      "main": [
+        [
+          {
+            "node": "Confidence Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidence Gate": {
+      "main": [
+        [
+          {
+            "node": "Set Low Confidence Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "COBS 9B.5.11R Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Low Confidence Escalation": {
+      "main": [
+        [
+          {
+            "node": "Escalation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "COBS 9B.5.11R Check": {
+      "main": [
+        [
+          {
+            "node": "9B.5.11R Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9B.5.11R Gate": {
+      "main": [
+        [
+          {
+            "node": "Set 9B.5.11R Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Select Suggestion Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set 9B.5.11R Escalation": {
+      "main": [
+        [
+          {
+            "node": "Escalation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Suggestion Template": {
+      "main": [
+        [
+          {
+            "node": "Build Personalise Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Personalise Request": {
+      "main": [
+        [
+          {
+            "node": "Personalise Explanation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personalise Explanation": {
+      "main": [
+        [
+          {
+            "node": "Parse Personalise Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Personalise Response": {
+      "main": [
+        [
+          {
+            "node": "Better Position Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Better Position Check": {
+      "main": [
+        [
+          {
+            "node": "Better Position Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Better Position Gate": {
+      "main": [
+        [
+          {
+            "node": "Set Better Position Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Add Disclosures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Better Position Escalation": {
+      "main": [
+        [
+          {
+            "node": "Escalation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Disclosures": {
+      "main": [
+        [
+          {
+            "node": "Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalation Queue": {
+      "main": [
+        [
+          {
+            "node": "Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Hard Exclusion Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9c25b5ce-f0df-4242-a8b3-12aa998fde42",
+  "meta": {
+    "instanceId": "35dba31a1120e53f9849459b62902e5b67a6fb9f2c502583f63f198f65a0037f"
+  },
+  "nodeGroups": [],
+  "id": "N3KeAtBGeAKgisSc",
+  "tags": []
+}
